@@ -23,10 +23,10 @@ DEBUG_CHANNEL_ID = NULL
 intents = discord.Intents.default()
 intents.message_content = True
 #client = discord.Client(intents=intents)
-bot = commands.Bot(command_prefix='g!', intents=intents)
+bot = commands.Bot(command_prefix='!', intents=intents)
 
 #interaction point with sqlite database
-cursor = NULL
+sqlcursor: sql.Cursor
 
 def Get_Login(bot):
     tokens = open("res/tokens.txt", "r")
@@ -46,34 +46,70 @@ def Get_Login(bot):
     #print(f"appid: {APPID}\nkey: {KEY}\ntoken: {TOKEN}\nchannel: {DEBUG_CHANNEL_ID}")
 
 def Start_Database():
+    #connect to DB
     connection = sql.connect('GrailWarOverseer.db')
-    cursor = connection.cursor()
+    global sqlcursor
+    sqlcursor = connection.cursor()
 
+    #read DB setup instructions
     file = open('res/schema.sql', 'r')
     sql_command = file.read()
 
-    cursor.executescript(sql_command)
+    #follow instructions
+    sqlcursor.executescript(sql_command)
     connection.commit()
+
+def Get_Campaign_In_Channel(channelid: int):
+    #get whether this is the designated admin channel
+    sqlcursor.execute('SELECT Name FROM campaigns WHERE AdminChannelID=?', [str(channelid)])
+    #otherwise get whether this is a player channel TODO
+    #otherwise get whether this is an encounter channel TODO
+    return sqlcursor.fetchone()
 
 @bot.event
 async def on_ready():
     print(f'We have logged in as {bot.user}')
     debugchannel = await bot.fetch_channel(DEBUG_CHANNEL_ID)
-    bot.add_command(campaign)
     await debugchannel.send("I Have Awoken")
 
-@bot.hybrid_command()
-async def sync_commands(ctx):
-    await ctx.bot.tree.sync(guild=ctx.guild)
-    await ctx.bot.tree.sync()
+@bot.hybrid_command(name="sync")
+async def sync_commands(ctx : commands.Context):
+    if ctx.author != await bot.fetch_user(292351160185257984):
+        await ctx.send("You are not him")
+        return
+    await ctx.send("Syncing commands")
+    await bot.tree.sync(guild=ctx.guild)
+    await bot.tree.sync()
+    await ctx.send("sync complete")
 
 @bot.hybrid_group(fallback="get")
-async def campaign(ctx):
-    pass
+async def campaign(ctx: commands.Context):
+    result = Get_Campaign_In_Channel(ctx.channel.id)
+    if result is None:
+        await ctx.send("There is no campaign in this channel")
+    else:
+        await ctx.send("The campaign in this channel is " + result[0])
+
+
 
 @campaign.command(name="create")
-async def Create_Campaign(ctx):
-    pass
+async def Create_Campaign(ctx : commands.Context, name: str):
+    if Get_Campaign_In_Channel(ctx.channel.id) is not None:
+        await ctx.send("There is already a campaign in this channel: " + Get_Campaign_In_Channel(ctx.channel.id)[0])
+        return
+    if not ctx.author.guild_permissions.administrator:
+        await ctx.send("You are not an administrator, perhaps have an admin create the campaign and transfer it to you?")
+        return
+
+    # create a player channel category
+    player_channel_category = await ctx.guild.create_category(name=f"{name} Players",reason="automatically created by the campaign bot on campaign creation")
+    # create an encounter channel category
+    encounter_channel_category = await ctx.guild.create_category(name=f"{name} Encounters",reason="automatically created by the campaign bot on campaign creation")
+
+    sqlcursor.execute("INSERT INTO campaigns (AdminChannelID,GMUserID,Name, PlayerChannelGroupID, EncounterChannelGroupID) VALUES (?,?,?,?,?)",[str(ctx.channel.id),str(ctx.author.id),name,str(player_channel_category.id),str(encounter_channel_category.id)])
+    sqlcursor.connection.commit()
+
+    await ctx.send("Campaign created with name " + name)
 
 @campaign.command(name="delete")
 async def Delete_Campaign(ctx):
@@ -84,6 +120,7 @@ async def Delete_Campaign(ctx):
         print('Timed out...')
     elif view.value:
         print('Confirmed...')
+        sqlcursor.execute("")
     else:
         print('Cancelled...')
     pass
