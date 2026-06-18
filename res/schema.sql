@@ -21,6 +21,8 @@ CREATE TABLE IF NOT EXISTS `campaigns` (
   `PlayerChannelGroupID` INTEGER NOT NULL,
   `EncounterChannelGroupID` INTEGER NOT NULL,
   `GmUserID` INTEGER NOT NULL,
+  `PlayerRoleID` INTEGER NOT NULL,
+  `SpectatorRoleID` INTEGER NOT NULL,
   `Name` varchar(50) NOT NULL,
   PRIMARY KEY (`CampaignID` )
 );
@@ -43,8 +45,8 @@ CREATE TABLE IF NOT EXISTS `characters` (
   `CampaignID` INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (`CharacterID` ),--,
   --KEY `FK_characters_locations` (`LocationID`),
-  FOREIGN KEY (`LocationID`) REFERENCES `locations` (`LocationID`) ON DELETE NO ACTION ON UPDATE NO ACTION,
-  FOREIGN KEY (`CampaignID`) REFERENCES `campaigns` (`CampaignID`) ON DELETE NO ACTION ON UPDATE NO ACTION
+  FOREIGN KEY (`LocationID`) REFERENCES `locations` (`LocationID`) ON DELETE CASCADE ON UPDATE CASCADE,
+  FOREIGN KEY (`CampaignID`) REFERENCES `campaigns` (`CampaignID`) ON DELETE CASCADE ON UPDATE CASCADE
 ); --ENGINE=InnoDB DEFAULT CHARSET=latin1 COLLATE=latin1_swedish_ci;
 
 -- Data exporting was unselected.
@@ -55,10 +57,11 @@ CREATE TABLE IF NOT EXISTS `charactersinencounters` (
   `EncounterID` INTEGER NOT NULL,
   `Alias` varchar(50) DEFAULT NULL,
   `AliasAvaterPath` varchar(50) DEFAULT '',--,
+  `PersonalEncounterChannelID` INTEGER DEFAULT NULL,
  --KEY `FK_charactersinencounters_characters` (`CharacterID`),
   --KEY `FK_charactersinencounters_encounters` (`EncounterID`),
-  FOREIGN KEY (`CharacterID`) REFERENCES `characters` (`CharacterID`) ON DELETE NO ACTION ON UPDATE NO ACTION,
-  FOREIGN KEY (`EncounterID`) REFERENCES `encounters` (`EncounterID`) ON DELETE NO ACTION ON UPDATE NO ACTION
+  FOREIGN KEY (`CharacterID`) REFERENCES `characters` (`CharacterID`) ON DELETE CASCADE ON UPDATE CASCADE,
+  FOREIGN KEY (`EncounterID`) REFERENCES `encounters` (`EncounterID`) ON DELETE CASCADE ON UPDATE CASCADE
 ); --ENGINE=InnoDB DEFAULT CHARSET=latin1 COLLATE=latin1_swedish_ci;
 
 -- Data exporting was unselected.
@@ -67,12 +70,12 @@ CREATE TABLE IF NOT EXISTS `charactersinencounters` (
 CREATE TABLE IF NOT EXISTS `encounters` (
   `EncounterID` INTEGER NOT NULL ,
   `LocationID` INTEGER DEFAULT NULL,
-  `CampaignID` INTEGER NOT NULL,
+  `EncounterChannelID` INTEGER DEFAULT NULL,
   PRIMARY KEY (`EncounterID` ),--,
   --KEY `FK_encounters_locations` (`LocationID`),
   --KEY `FK_encounters_campaigns` (`CampaignID`),
-  FOREIGN KEY (`CampaignID`) REFERENCES `campaigns` (`CampaignID`) ON DELETE NO ACTION ON UPDATE NO ACTION,
-  FOREIGN KEY (`LocationID`) REFERENCES `locations` (`LocationID`) ON DELETE NO ACTION ON UPDATE NO ACTION
+  --FOREIGN KEY (`CampaignID`) REFERENCES `campaigns` (`CampaignID`) ON DELETE CASCADE ON UPDATE CASCADE,
+  FOREIGN KEY (`LocationID`) REFERENCES `locations` (`LocationID`) ON DELETE CASCADE ON UPDATE CASCADE
 ); --ENGINE=InnoDB DEFAULT CHARSET=latin1 COLLATE=latin1_swedish_ci;
 
 -- Data exporting was unselected.
@@ -83,8 +86,8 @@ CREATE TABLE IF NOT EXISTS `locationadjacencies` (
   `Location2ID` INTEGER DEFAULT NULL,--,
   --KEY `FK_locationadjacencies_locations` (`Location1ID`),
   --KEY `FK_locationadjacencies_locations_2` (`Location2ID`),
-  FOREIGN KEY (`Location1ID`) REFERENCES `locations` (`LocationID`) ON DELETE CASCADE ON UPDATE NO ACTION,
-  FOREIGN KEY (`Location2ID`) REFERENCES `locations` (`LocationID`) ON DELETE CASCADE ON UPDATE NO ACTION
+  FOREIGN KEY (`Location1ID`) REFERENCES `locations` (`LocationID`) ON DELETE CASCADE ON UPDATE CASCADE,
+  FOREIGN KEY (`Location2ID`) REFERENCES `locations` (`LocationID`) ON DELETE CASCADE ON UPDATE CASCADE
 ); --ENGINE=InnoDB DEFAULT CHARSET=latin1 COLLATE=latin1_swedish_ci;
 
 -- Data exporting was unselected.
@@ -109,7 +112,7 @@ CREATE TABLE IF NOT EXISTS `players` (
   PRIMARY KEY (`PlayerID` ), --USING BTREE--,
   --KEY `FK_players_characters` (`CharacterID`),
   --CONSTRAINT `FK_players_characters`
-  FOREIGN KEY (`CharacterID`) REFERENCES `characters` (`CharacterID`) ON DELETE NO ACTION ON UPDATE NO ACTION
+  FOREIGN KEY (`CharacterID`) REFERENCES `characters` (`CharacterID`) ON DELETE CASCADE ON UPDATE CASCADE
 ); --ENGINE=InnoDB DEFAULT CHARSET=latin1 COLLATE=latin1_swedish_ci;
 
 -- Data exporting was unselected.

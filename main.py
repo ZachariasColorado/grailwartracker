@@ -1,5 +1,6 @@
 # This is a sample Python script.
 from asyncio.windows_events import NULL
+from multiprocessing import connection
 
 # Press Shift+F10 to execute it or replace it with your code.
 # Press Double Shift to search everywhere for classes, files, tool windows, actions, and settings.
@@ -9,16 +10,19 @@ from asyncio.windows_events import NULL
 #from interactions import Button, ButtonStyle
 #from interactions.api.events import Startup, ButtonPressed, MessageCreate
 import discord
-from discord import app_commands
+from discord import app_commands, Colour
 from discord.ext import commands
 import sqlite3 as sql
 import logging
+
+from typing_extensions import override
 
 #login details for discord bot
 APPID = ""
 KEY = ""
 TOKEN = ""
 DEBUG_CHANNEL_ID = NULL
+debugchannel: discord.TextChannel = None
 
 intents = discord.Intents.default()
 intents.message_content = True
@@ -28,7 +32,9 @@ bot = commands.Bot(command_prefix='!', intents=intents)
 #interaction point with sqlite database
 sqlcursor: sql.Cursor
 
-def Get_Login(bot):
+
+
+def get_login(bot):
     tokens = open("res/tokens.txt", "r")
     global TOKEN
     global APPID
@@ -45,7 +51,7 @@ def Get_Login(bot):
             DEBUG_CHANNEL_ID = line.split(":")[1].strip()
     #print(f"appid: {APPID}\nkey: {KEY}\ntoken: {TOKEN}\nchannel: {DEBUG_CHANNEL_ID}")
 
-def Start_Database():
+def start_database():
     #connect to DB
     connection = sql.connect('GrailWarOverseer.db')
     global sqlcursor
@@ -59,18 +65,43 @@ def Start_Database():
     sqlcursor.executescript(sql_command)
     connection.commit()
 
-def Get_Campaign_In_Channel(channelid: int):
+def get_campaign_in_channel(channelid: int):
     #get whether this is the designated admin channel
-    sqlcursor.execute('SELECT Name FROM campaigns WHERE AdminChannelID=?', [str(channelid)])
+    sqlcursor.execute('SELECT CampaignID,Name FROM campaigns WHERE AdminChannelID=?', [str(channelid)])
+    result = sqlcursor.fetchone()
+    if result is not None:
+        return result
     #otherwise get whether this is a player channel TODO
+    sqlcursor.execute('SELECT campaigns.CampaignID,campaigns.Name FROM campaigns '
+                      'JOIN characters  ON characters.CampaignID = campaigns.CampaignID '
+                      'JOIN players ON players.CharacterID = characters.CharacterID '
+                      'WHERE players.GmChannelID=? OR players.RpChannelID=?', [str(channelid),str(channelid)])
+    result = sqlcursor.fetchone()
+    if result is not None:
+        return result
     #otherwise get whether this is an encounter channel TODO
-    return sqlcursor.fetchone()
+    sqlcursor.execute('SELECT campaigns.CampaignID,campaigns.Name FROM campaigns '
+                      'JOIN characters ON characters.CampaignID = campaigns.CampaignID '
+                      'JOIN charactersinencounters ON charactersinencounters.CharacterID = characters.CharacterID '
+                      'JOIN encounters ON encounters.EncounterID = charactersinencounters.EncounterID '
+                      'WHERE charactersinencounters.PersonalEncounterChannelID=? OR encounters.EncounterChannelID=?', [str(channelid), str(channelid)])
+    result = sqlcursor.fetchone()
+
+    if result is not None:
+        return result
+    return None
 
 @bot.event
 async def on_ready():
     print(f'We have logged in as {bot.user}')
+    global debugchannel
     debugchannel = await bot.fetch_channel(DEBUG_CHANNEL_ID)
     await debugchannel.send("I Have Awoken")
+
+"""@bot.event
+async def on_error(self, event, *args, **kwargs):
+    await debugchannel.send(event)
+    super()"""
 
 @bot.hybrid_command(name="sync")
 async def sync_commands(ctx : commands.Context):
@@ -84,18 +115,18 @@ async def sync_commands(ctx : commands.Context):
 
 @bot.hybrid_group(fallback="get")
 async def campaign(ctx: commands.Context):
-    result = Get_Campaign_In_Channel(ctx.channel.id)
+    result = get_campaign_in_channel(ctx.channel.id)
     if result is None:
         await ctx.send("There is no campaign in this channel")
     else:
-        await ctx.send("The campaign in this channel is " + result[0])
+        await ctx.send("The campaign in this channel is " + str(result[0]) + ":" + result[1])
 
 
 
 @campaign.command(name="create")
-async def Create_Campaign(ctx : commands.Context, name: str):
-    if Get_Campaign_In_Channel(ctx.channel.id) is not None:
-        await ctx.send("There is already a campaign in this channel: " + Get_Campaign_In_Channel(ctx.channel.id)[0])
+async def create_campaign(ctx : commands.Context, name: str):
+    if get_campaign_in_channel(ctx.channel.id) is not None:
+        await ctx.send("There is already a campaign in this channel: " + get_campaign_in_channel(ctx.channel.id)[0])
         return
     if not ctx.author.guild_permissions.administrator:
         await ctx.send("You are not an administrator, perhaps have an admin create the campaign and transfer it to you?")
@@ -106,21 +137,65 @@ async def Create_Campaign(ctx : commands.Context, name: str):
     # create an encounter channel category
     encounter_channel_category = await ctx.guild.create_category(name=f"{name} Encounters",reason="automatically created by the campaign bot on campaign creation")
 
-    sqlcursor.execute("INSERT INTO campaigns (AdminChannelID,GMUserID,Name, PlayerChannelGroupID, EncounterChannelGroupID) VALUES (?,?,?,?,?)",[str(ctx.channel.id),str(ctx.author.id),name,str(player_channel_category.id),str(encounter_channel_category.id)])
+    player_role = await ctx.guild.create_role(name= name+ " Player",color=Colour.blue(), hoist=True,mentionable=True,reason="automatically created by the campaign bot on campaign creation")
+    spectator_role = await ctx.guild.create_role(name= name+ " Spectator",color= Colour.greyple(),mentionable=True,reason="automatically created by the campaign bot on campaign creation")
+
+    #hide other players' channels from all players
+    await player_channel_category.set_permissions(player_role,view_channel=False,send_messages=False, reason="automatically created by the campaign bot on campaign creation")
+    await encounter_channel_category.set_permissions(player_role,view_channel=False,send_messages=False,reason="automatically created by the campaign bot on campaign creation")
+    #let spectators see and say whatever they want
+    await player_channel_category.set_permissions(spectator_role,view_channel=True,send_messages=True,reason="automatically created by the campaign bot on campaign creation")
+    await encounter_channel_category.set_permissions(spectator_role,view_channel=True,send_messages=True,reason="automatically created by the campaign bot on campaign creation")
+
+    sqlcursor.execute("INSERT INTO campaigns (AdminChannelID,GMUserID,Name, PlayerChannelGroupID, EncounterChannelGroupID, PlayerRoleID, SpectatorRoleID) VALUES (?,?,?,?,?,?,?)",[str(ctx.channel.id),str(ctx.author.id),name,str(player_channel_category.id),str(encounter_channel_category.id),str(player_role.id),str(spectator_role.id)])
     sqlcursor.connection.commit()
 
     await ctx.send("Campaign created with name " + name)
 
 @campaign.command(name="delete")
-async def Delete_Campaign(ctx):
+async def delete_campaign(ctx: commands.Context):
+    campaign = get_campaign_in_channel(ctx.channel.id)
+    if campaign is None:
+        await ctx.send("There is no campaign in this channel")
+        return
+    if not ctx.author.guild_permissions.administrator:
+        await ctx.send("You are not an administrator, perhaps have an admin create the campaign and transfer it to you?")
+        return
     view = Confirm()
-    await ctx.send("Are you sure you want to delete this campaign and all associated channels and data",view=view)
+    await ctx.send("Are you sure you want to delete this campaign and all associated channels and data (ENSURE ALL CHANNELS ARE BACKED UP)",view=view)
     await view.wait()
     if view.value is None:
         print('Timed out...')
     elif view.value:
         print('Confirmed...')
-        sqlcursor.execute("")
+        sqldata = None
+        deletedChannels =[]
+        #delete all related channels
+        sqlcursor.execute("SELECT campaigns.PlayerChannelGroupID, campaigns.EncounterChannelGroupID, players.GmChannelID,players.RpChannelID,charactersinencounters.PersonalEncounterChannelID,encounters.EncounterChannelID "
+                          "FROM campaigns "
+                          "LEFT JOIN characters ON campaigns.CampaignID=characters.CampaignID "
+                          "LEFT JOIN players ON players.CharacterID=characters.CharacterID "
+                          "LEFT JOIN charactersinencounters ON charactersinencounters.CharacterID=characters.CharacterID "
+                          "LEFT JOIN encounters ON charactersinencounters.EncounterID=encounters.EncounterID "
+                          "WHERE campaigns.CampaignID=?",[str(campaign[0])])
+        sqldata = sqlcursor.fetchall()
+        for row in sqldata:
+            for col in row:
+                if col is None:
+                    continue
+                print(col)
+                deletedChannels.append(col)
+                await (await bot.fetch_channel(col)).delete(reason="Campaign deletion")
+
+        # delete all related roles
+        sqlcursor.execute("SELECT PlayerRoleID, SpectatorRoleID FROM campaigns WHERE campaigns.CampaignID=?",[str(campaign[0])])
+        sqldata = sqlcursor.fetchone()
+        await (await ctx.guild.fetch_role(sqldata[0])).delete(reason="Campaign deletion")
+        await (await ctx.guild.fetch_role(sqldata[1])).delete(reason="Campaign deletion")
+
+        #delete the campaign entries TODO check whether cascade deletes associated data
+        sqlcursor.execute("DELETE FROM campaigns WHERE CampaignID=?",[str(campaign[0])])
+        sqlcursor.connection.commit()
     else:
         print('Cancelled...')
     pass
@@ -149,10 +224,8 @@ class Confirm(discord.ui.View):
 
 # Press the green button in the gutter to run the script.
 if __name__ == '__main__':
-    Get_Login(bot)
-    Start_Database()
+    get_login(bot)
+    start_database()
     #client.run(TOKEN)
     bot.run(TOKEN)
-
-
 # See PyCharm help at https://www.jetbrains.com/help/pycharm/
